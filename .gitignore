@@ -83,3 +83,6 @@ CleanedData/*_Cleaned.parquet
 CleanedData/features/
 # Python bytecode cache made when workers.py is imported
 __pycache__/
+
+# 2025 raw monthly files (about 800 MB): download them, don't commit them (see README)
+OriginalData_DoNotDelete/yellow_tripdata_2025-*.parquet

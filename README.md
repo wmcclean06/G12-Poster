@@ -52,13 +52,13 @@ The other 11 columns are never read.
 | 5 | `fare_amount` ≤ 0 | Refunds, disputes and voided trips. Most negative fares reverse another record of the same trip | 98,000 (0.66%) |
 | 6 | Duplicate trip (same vendor, times, zones, distance) | Same trip recorded twice. Removes 0 because rule 5 already removes the reversal copies | 0 |
 
-**Overall:** 984,821 rows dropped (6.61%), 13,923,625 remaining (93.39%). Full per-month table: `CleanedData/cleaning_report.csv`.
+**Overall (January–April 2026 poster run):** 984,821 rows dropped (6.61%), 13,923,625 remaining (93.39%). The current notebook cleans all 16 months (2025 plus January–April 2026); its per-month table is `CleanedData/cleaning_report.csv`.
 
 **Flex Fare nulls** (`payment_type` = 0, about a quarter of trips): these rows have empty `passenger_count`, `RatecodeID`, `store_and_fwd_flag`,
 `congestion_surcharge` and `Airport_fee`. The notebook checks the null counts match the Flex Fare count exactly. We keep the rows,
 set `RatecodeID` nulls to 99 ("unknown") and add an `is_flex_fare` column. The other null columns are never loaded.
 
-**Columns saved** to `CleanedData/yellow_tripdata_2026-<Mon>_Cleaned.parquet`, one file per month:
+**Columns saved** to `CleanedData/yellow_tripdata_<year>-<Mon>_Cleaned.parquet`, one file per month:
 
 | Column | Description |
 |---|---|
@@ -75,7 +75,11 @@ Read them with `read_clean()` or `load_split()` from the notebook so the categor
 
 **Leakage:** the drop-off time, fare and payment type are used for cleaning only and are not saved. Money is not used as a predictor.
 
-**Split by time, not at random:** train = January + February, validation = March, test = April.
+**Split by time, not at random:** train = all of 2025, validation = January + February 2026, test = March + April 2026.
+
+**Data files:** the 2026 files are in the repo. The twelve 2025 files (about 800 MB) are not committed; download them into `OriginalData_DoNotDelete/` as `yellow_tripdata_2025-Jan.parquet` … `yellow_tripdata_2025-Dec.parquet` from <https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page> (direct links: `https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2025-MM.parquet`).
+
+**Poster run:** the poster was made from an earlier run on January–April 2026 only (train Jan–Feb, validation Mar, test Apr). That run is kept with its outputs in `Evidence/Poster_run_Jan-Apr_2026.ipynb`, with its figures and summary in `Figures/poster_run_Jan-Apr_2026/`.
 
 ---
 
@@ -86,7 +90,8 @@ Read them with `read_clean()` or `load_split()` from the notebook so the categor
 - Model: linear regression trained with batch gradient descent in NumPy, so the gradient can later be split across workers.
 - Features: distance, hour of day, weekend, Flex Fare, plus three average-time tables built from the training months only
   (borough pair by hour and day of week, zone pair, and minutes per mile by borough, hour and day of week).
-- Validation (March): RMSE 6.07 min, MAE 3.95 min, R² 0.78. The group's one-hot scikit-learn model gets RMSE 6.94 on the same split.
+- Poster run, validation (March 2026): RMSE 6.07 min, MAE 3.95 min, R² 0.78. The group's one-hot scikit-learn model gets RMSE 6.94 on the same split.
+  The current run's figures are in section 6 of the notebook.
 - Worker functions are in [workers.py](workers.py). The notebook calls the same functions sequentially, so both versions do identical work.
 - Install the packages with `pip install -r requirements.txt`.
 
@@ -94,6 +99,7 @@ Read them with `read_clean()` or `load_split()` from the notebook so the categor
 
 - The same gradient descent runs on a process pool with 1, 2, 4 and 8 workers. Each worker sums the gradient for its shards
   (8 fixed, equal blocks of training rows) and the sums are added in shard order, so every worker count gives bit-for-bit the same weights.
+- Each timed run is 100 gradient-descent steps (`BENCH_STEPS`); the time per step is constant, so the speed-ups match a full 300-step run.
 - Speed-up and efficiency chart: `Figures/speedup_gradient_descent.png`. Amdahl's-law estimate and measured overheads are in section 3.4.
 
 **Task parallelism (section 4 of [Trip_Duration.ipynb](Trip_Duration.ipynb))**
@@ -101,7 +107,7 @@ Read them with `read_clean()` or `load_split()` from the notebook so the categor
 - Feature extraction: the three average-time tables run as three tasks at once, read back in submission order and checked against the sequential tables.
   Builds on the group's earlier column-by-column feature extraction script.
 - Hyperparameter search: 12 random learning-rate and L2 settings, one full training run per task, seeded with `SEED + trial number`,
-  with early stopping. Best chosen on March; the chosen model is then scored once on April.
+  with early stopping. Best chosen on the validation months; the chosen model is then scored once on the test months.
 - Uneven trial times (load imbalance) are shown in `Figures/task_parallel_search.png`.
 
 **Non-determinism (section 5 of [Trip_Duration.ipynb](Trip_Duration.ipynb))**
@@ -113,7 +119,7 @@ Two sources, each shown with a "before" run (results differ), the fix, and an "a
 | NumPy's maths library using a different number of threads in the notebook and the workers (found when our first section 3 run failed: `Evidence/Failed_run_thread_mismatch.ipynb`) | `threadpool_limits(1)` in the notebook and in `workers.py`, checked for every pool |
 | Unseeded random choices in the hyperparameter search (and the group's earlier random 80/20 split) | A seed per trial: `SEED + trial number` |
 
-**Results summary (section 6):** one table with every number used on the poster, also saved to `Figures/results_summary.csv`.
+**Results summary (section 6):** one table with the current run's key numbers, also saved to `Figures/results_summary.csv`. The poster's numbers are in `Figures/poster_run_Jan-Apr_2026/results_summary.csv`.
 
 - Make the sequential algorithm: This is done we need to move onto V0,
   - V0: Check that it actually runs on William's machine using the full dataset, if not we will shrink the dataset in half
